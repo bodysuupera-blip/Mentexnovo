@@ -1,16 +1,20 @@
 
-name: LABIRINTO MORTAL - Gerar APK
+name: GERAR APK MENTEX 5.2
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
 
 permissions:
   contents: read
 
 jobs:
   build:
-    name: Compilar LABIRINTO MORTAL
-    runs-on: ubuntu-22.04
+    name: Compilar MENTEX 5.2
+    runs-on: ubuntu-latest
 
     steps:
       - name: Baixar projeto
@@ -22,26 +26,27 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Instalar Gradle 8.9
-        run: |
-          wget -q https://services.gradle.org/distributions/gradle-8.9-bin.zip
-          unzip -q gradle-8.9-bin.zip -d "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/gradle-8.9/bin" >> "$GITHUB_PATH"
+      - name: Configurar Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
 
-      - name: Verificar projeto
+      - name: Verificar estrutura
         run: |
+          echo "Verificando projeto MENTEX..."
           test -f settings.gradle
-          test -f build.gradle
           test -f app/build.gradle
           test -f app/src/main/AndroidManifest.xml
+          test -f app/src/main/assets/index.html
 
-      - name: Compilar APK
-        run: gradle --no-daemon assembleDebug
+      - name: Gerar APK
+        run: gradle --no-daemon clean assembleDebug
 
       - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
-          name: LABIRINTO-MORTAL-APK
+          name: MENTEX-5.2-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+          retention-days: 30
           
