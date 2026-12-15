@@ -1,23 +1,20 @@
 
-name: GERAR APK MENTEX 5.2
+name: GERAR APK MENTEX 5.2 CORRIGIDO
 
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
-      - master
+    branches: [main, master]
 
 permissions:
   contents: read
 
 jobs:
   build:
-    name: Compilar MENTEX 5.2
     runs-on: ubuntu-latest
 
     steps:
-      - name: Baixar projeto
+      - name: Baixar arquivos
         uses: actions/checkout@v4
 
       - name: Configurar Java 17
@@ -26,27 +23,72 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Configurar Gradle 8.9
+      - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Verificar estrutura
+      - name: Localizar projeto Android
+        shell: bash
         run: |
-          echo "Verificando projeto MENTEX..."
-          test -f settings.gradle
-          test -f app/build.gradle
-          test -f app/src/main/AndroidManifest.xml
-          test -f app/src/main/assets/index.html
+          echo "Procurando projeto MENTEX..."
 
-      - name: Gerar APK
-        run: gradle --no-daemon clean assembleDebug
+          PROJECT_FILE=$(find . \
+            -type f \
+            \( -name settings.gradle -o -name settings.gradle.kts \) \
+            -not -path './.git/*' \
+            -print -quit)
 
-      - name: Publicar APK
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "Projeto não encontrado. Procurando ZIP..."
+
+            ZIP_FILE=$(find . -maxdepth 4 -type f \
+              -iname '*.zip' \
+              -not -path './.git/*' \
+              -print -quit)
+
+            if [ -n "$ZIP_FILE" ]; then
+              mkdir -p _mentex_source
+              unzip -q "$ZIP_FILE" -d _mentex_source
+
+              PROJECT_FILE=$(find _mentex_source \
+                -type f \
+                \( -name settings.gradle -o -name settings.gradle.kts \) \
+                -print -quit)
+            fi
+          fi
+
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "ERRO: Nenhum projeto Gradle encontrado."
+            echo "Verifique se o ZIP foi enviado ao GitHub."
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$PROJECT_FILE")
+
+          if [ ! -f "$PROJECT_DIR/app/build.gradle" ] && \
+             [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
+            echo "ERRO: app/build.gradle não encontrado."
+            exit 1
+          fi
+
+          echo "Projeto localizado em: $PROJECT_DIR"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+      - name: Compilar aplicativo
+        run: |
+          gradle -p "$PROJECT_DIR" \
+            --no-daemon clean assembleDebug
+
+      - name: Verificar APK
+        run: |
+          ls -lh "$PROJECT_DIR/app/build/outputs/apk/debug/"
+
+      - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
         with:
           name: MENTEX-5.2-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ github.workspace }}/${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
           
