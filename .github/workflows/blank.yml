@@ -1,5 +1,5 @@
 
-name: GERAR APK MENTEX 5.2 CORRIGIDO
+name: MENTEX 5.2 - GERAR APK CORRIGIDO
 
 on:
   workflow_dispatch:
@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Baixar arquivos
+      - name: Baixar projeto
         uses: actions/checkout@v4
 
       - name: Configurar Java 17
@@ -23,16 +23,14 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Configurar Gradle
+      - name: Configurar Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Localizar projeto Android
+      - name: Localizar projeto
         shell: bash
         run: |
-          echo "Procurando projeto MENTEX..."
-
           PROJECT_FILE=$(find . \
             -type f \
             \( -name settings.gradle -o -name settings.gradle.kts \) \
@@ -40,54 +38,78 @@ jobs:
             -print -quit)
 
           if [ -z "$PROJECT_FILE" ]; then
-            echo "Projeto não encontrado. Procurando ZIP..."
-
-            ZIP_FILE=$(find . -maxdepth 4 -type f \
-              -iname '*.zip' \
-              -not -path './.git/*' \
-              -print -quit)
-
-            if [ -n "$ZIP_FILE" ]; then
-              mkdir -p _mentex_source
-              unzip -q "$ZIP_FILE" -d _mentex_source
-
-              PROJECT_FILE=$(find _mentex_source \
-                -type f \
-                \( -name settings.gradle -o -name settings.gradle.kts \) \
-                -print -quit)
-            fi
-          fi
-
-          if [ -z "$PROJECT_FILE" ]; then
-            echo "ERRO: Nenhum projeto Gradle encontrado."
-            echo "Verifique se o ZIP foi enviado ao GitHub."
+            echo "ERRO: settings.gradle não encontrado"
             exit 1
           fi
 
           PROJECT_DIR=$(dirname "$PROJECT_FILE")
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-          if [ ! -f "$PROJECT_DIR/app/build.gradle" ] && \
-             [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
-            echo "ERRO: app/build.gradle não encontrado."
+          echo "Projeto encontrado: $PROJECT_DIR"
+
+      - name: Corrigir JVM Java e Kotlin
+        shell: bash
+        run: |
+          FILE="$PROJECT_DIR/app/build.gradle"
+
+          if [ ! -f "$FILE" ]; then
+            echo "ERRO: app/build.gradle não encontrado"
             exit 1
           fi
 
-          echo "Projeto localizado em: $PROJECT_DIR"
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          python3 - "$FILE" <<'PY'
+          import sys
+          from pathlib import Path
 
-      - name: Compilar aplicativo
+          p = Path(sys.argv[1])
+          s = p.read_text()
+
+          if "compileOptions {" not in s:
+              s = s.replace(
+                  "android {",
+                  """android {
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          """, 1)
+
+          if "kotlinOptions {" not in s:
+              pos = s.rfind("}")
+              s = s[:pos] + """
+              kotlinOptions {
+                  jvmTarget = '17'
+              }
+          """ + s[pos:]
+
+          p.write_text(s)
+          PY
+
+          echo "Configuração JVM aplicada"
+          cat "$FILE"
+
+      - name: Verificar projeto
+        run: |
+          test -f "$PROJECT_DIR/app/build.gradle"
+          test -f "$PROJECT_DIR/app/src/main/AndroidManifest.xml"
+
+      - name: Limpar e compilar APK
         run: |
           gradle -p "$PROJECT_DIR" \
-            --no-daemon clean assembleDebug
+            --no-daemon \
+            clean \
+            assembleDebug
 
-      - name: Verificar APK
+      - name: Verificar APK gerado
         run: |
-          ls -lh "$PROJECT_DIR/app/build/outputs/apk/debug/"
+          APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
+          test -f "$APK"
+          ls -lh "$APK"
 
       - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
         with:
-          name: MENTEX-5.2-APK
+          name: MENTEX-5.2-APK-CORRIGIDO
           path: ${{ github.workspace }}/${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
